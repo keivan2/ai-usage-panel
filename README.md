@@ -161,6 +161,8 @@ python3 -m pytest test_server.py   # or: python3 test_server.py
 
 - **"Laptop not reachable"** on the phone: check that the server is running (`systemctl --user status ai-usage-panel`), that the computer's IP hasn't changed, and that both devices are on the same network.
 - **Claude limits stay empty:** check that `~/.claude/usage-panel/statusline.json` gets updated while you use Claude Code, and that it contains a `rate_limits` field. Older Claude Code versions may not send it.
+  - **Projects can override your statusLine.** A project's `.claude/settings.json` with its own `statusLine` beats `~/.claude/settings.json`, so sessions in that project never call the tap. Find them with `grep -l '"statusLine"' */.claude/settings*.json`, then add the tap's `statusLine` to that project's `.claude/settings.local.json`, which is personal and outranks the project file.
+  - Claude Code reads the statusLine setting when it starts, so restart running sessions after changing it.
 - **An agent shows "Idle" while it is thinking:** a session counts as working only while its log changed within the last 10 minutes (`STALE` in `server.py`).
 - **Raw status:** `curl http://localhost:8787/<PANEL_TOKEN>/api/status`
 
