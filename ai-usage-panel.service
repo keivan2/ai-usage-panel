@@ -1,0 +1,13 @@
+# systemd user unit. Install:
+#   cp ai-usage-panel.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now ai-usage-panel
+# Adjust the path below if you cloned somewhere other than ~/ai-usage-panel.
+[Unit]
+Description=AI usage panel server (Claude Code + Codex)
+
+[Service]
+ExecStart=/usr/bin/python3 %h/ai-usage-panel/server.py
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
