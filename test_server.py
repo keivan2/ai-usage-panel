@@ -62,7 +62,18 @@ def test_load_env_quotes_and_token_creation(tmp_path):
     assert server.load_token(server.load_env(env_file), env_file) == token
 
 
+def test_update_note():
+    assert server.update_note("2.1.336", "2.1.336", "2.1.337") == "update v2.1.337"
+    assert server.update_note("2.1.336", "2.1.337", "2.1.337") == "restart for v2.1.337"  # installed, not running
+    assert server.update_note(None, "0.174.0", "0.174.0") is None
+    assert server.update_note(None, "0.9.0", "0.10.0") == "update v0.10.0"   # numeric, not string compare
+    assert server.update_note("2.1.338", "2.1.338", "2.1.337") is None      # ahead of npm
+    assert server.update_note(None, None, "1.0.0") is None                   # unknown local version
+    assert server.update_note("1.0.0", "1.0.0", None) is None                # offline
+
+
 if __name__ == "__main__":
+    test_update_note()
     import pathlib
     import tempfile
     test_load_env_quotes_and_token_creation(pathlib.Path(tempfile.mkdtemp()))

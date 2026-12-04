@@ -5,8 +5,13 @@ because the page shows your prompts. Settings live in .env next to this file (se
 import os
 import hmac
 import json
+import re
 import secrets
+import shutil
+import subprocess
+import threading
 import time
+import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,6 +25,7 @@ ENV_FILE = Path(__file__).with_name(".env")
 MANIFEST = json.dumps({"name": "AI Usage", "short_name": "AI Usage", "start_url": "./",
                        "display": "fullscreen", "orientation": "portrait",
                        "background_color": "#0e0e10", "theme_color": "#111111"}).encode()
+UPDATE_EVERY = 6 * 3600   # how often to ask npm for the latest CLI versions
 STALE = 600        # a session log silent this long is not "working"
 SCAN_DAYS = 8      # weekly window + slack
 
@@ -166,6 +172,7 @@ def claude_status(now):
         "session_cost_usd": cost,
         "sessions_today": sum(1 for s in sessions if s["mtime"] >= midnight),
         "limits_source": "statusline" if rl else None,
+        "running_version": line.get("version"),
     }
 
 
@@ -261,12 +268,71 @@ def codex_status(now):
     }
 
 
+# ---------------- version / update check ----------------
+
+PACKAGES = {"claude": ("@anthropic-ai/claude-code", "claude"), "codex": ("@openai/codex", "codex")}
+_versions = {}     # key -> {"installed": str|None, "latest": str|None}
+
+
+def vkey(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3])
+
+
+def update_note(running, installed, latest):
+    """Badge text, or None when the version in use is current (or unknown)."""
+    current = running or installed
+    if not (latest and current and vkey(latest) > vkey(current)):
+        return None
+    if installed and vkey(installed) >= vkey(latest):
+        return f"restart for v{latest}"  # auto-updater already installed it; this session is older
+    return f"update v{latest}"
+
+
+def cli_version(cmd):
+    exe = shutil.which(cmd) or shutil.which(cmd, path=f"{HOME}/.local/bin:{HOME}/.npm-global/bin")
+    if not exe:
+        return None
+    out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=15).stdout
+    m = re.search(r"\d+\.\d+\.\d+", out)
+    return m.group(0) if m else None
+
+
+def npm_latest(pkg):
+    with urllib.request.urlopen(f"https://registry.npmjs.org/{pkg}/latest", timeout=10) as r:
+        return json.load(r).get("version")
+
+
+def refresh_versions():
+    for key, (pkg, cmd) in PACKAGES.items():
+        info = {}
+        for field, fn, arg in (("installed", cli_version, cmd), ("latest", npm_latest, pkg)):
+            try:
+                info[field] = fn(arg)
+            except Exception:  # offline or CLI missing: just no badge
+                info[field] = None
+        _versions[key] = info
+
+
+def version_loop():
+    while True:
+        refresh_versions()
+        time.sleep(UPDATE_EVERY)
+
+
+def with_versions(key, d, running=None):
+    v = _versions.get(key, {})
+    d["version"] = running or v.get("installed")
+    d["update"] = update_note(running, v.get("installed"), v.get("latest"))
+    return d
+
+
 def status():
     now = time.time()
     out = {"now": now}
     for key, fn in (("claude", claude_status), ("codex", codex_status)):
         try:
             out[key] = fn(now)
+            with_versions(key, out[key], out[key].pop("running_version", None))
         except Exception as e:  # one broken log must not blank the other half
             out[key] = {"error": f"{type(e).__name__}: {e}"}
     return out
@@ -342,6 +408,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     env = load_env()
     TOKEN = load_token(env)
+    threading.Thread(target=version_loop, daemon=True).start()
     host, port = env.get("PANEL_HOST", "0.0.0.0"), int(env.get("PANEL_PORT", 8787))
     print(f"panel: http://<laptop-ip>:{port}/<PANEL_TOKEN from .env>/", flush=True)
     ThreadingHTTPServer((host, port), Handler).serve_forever()

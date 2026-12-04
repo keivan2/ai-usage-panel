@@ -19,7 +19,8 @@ For each agent:
 | Weekly limit % + reset time | ✓ ¹ | ✓ |
 | Context window fill | ✓ ¹ | ✓ |
 | Tokens: current 5-hour window, today, last 7 days (input / output / cache) | ✓ | ✓ |
-| Model, plan, last activity | ✓ | ✓ |
+| Model, plan, version, last activity | ✓ | ✓ |
+| Update badge (`⬆ update vX` / `⬆ restart for vX`) | ✓ | ✓ |
 
 ¹ Needs the statusLine hook below. Claude Code only writes these numbers where a statusLine command can read them.
 
@@ -37,6 +38,10 @@ The page refreshes every 3 seconds. The layout is always landscape: on a portrai
 - **Claude Code** writes every conversation to `~/.claude/projects/<project>/<session>.jsonl`. The server sums token usage from these files (counting each API message once), takes the session title and your last prompt, and reports the most recent tool call as the current step. The agent counts as *working* while the last message is not a finished reply and the log has changed within the last 10 minutes.
 - **Claude limits** (5-hour / weekly %, reset times, context size) come from the JSON that Claude Code passes to its statusLine command. `statusline_tap.py` saves that JSON to `~/.claude/usage-panel/statusline.json`.
 - **Codex** writes sessions to `~/.codex/sessions/YYYY/MM/DD/*.jsonl`. Its `token_count` events already include rate limits (`primary` = 5 h, `secondary` = weekly), plan type and the context window. `task_started` and `task_complete` events give the working state.
+- **Updates:** every 6 hours the server asks the public npm registry for the latest `@anthropic-ai/claude-code` and `@openai/codex` versions, and runs `claude --version` / `codex --version` to see what is installed. For Claude it also compares the version of the running session (from the statusLine data):
+  - `⬆ update vX`: a newer version exists than the one you use.
+  - `⬆ restart for vX`: the newer version is already installed (e.g. by Claude Code's auto-updater) but the running session is older, so restart it.
+  - No badge when you are current, or when the check fails (offline, CLI not found).
 - Parsed files are cached by modification time and size, so only changed logs are read again.
 
 These log formats are internal to Claude Code and Codex and are not documented. If a future version changes them, the parser may need small fixes.
@@ -137,7 +142,7 @@ The panel shows your prompts and the commands your agents run, so treat the URL 
 
 - Every path, including the API, requires the token. Wrong or missing token → `404`.
 - The traffic is plain HTTP on your LAN. Use it only on a network you trust, or bind to `127.0.0.1` and use adb.
-- The server only reads files; it never changes your agents' logs or settings.
+- The server only reads files; it never changes your agents' logs or settings. Its only outbound requests are the version lookups at `registry.npmjs.org`, which send nothing about you.
 - To rotate the token, clear `PANEL_TOKEN` in `.env` and restart the service.
 
 ## Files
@@ -147,7 +152,7 @@ The panel shows your prompts and the commands your agents run, so treat the URL 
 | `server.py` | Log parsing + HTTP server (`/<token>/`, `/<token>/api/status`, `/<token>/manifest.json`) |
 | `index.html` | The panel: layout, rotation, mascots and animations, polling |
 | `statusline_tap.py` | Claude Code statusLine command that saves the data the panel needs |
-| `test_server.py` | Tests for the parsers, the token check and the `.env` loader |
+| `test_server.py` | Tests for the parsers, the token check, the `.env` loader and the update badge |
 | `ai-usage-panel.service` | systemd user unit |
 | `.env.example` | Settings template |
 
@@ -164,6 +169,7 @@ python3 -m pytest test_server.py   # or: python3 test_server.py
   - **Projects can override your statusLine.** A project's `.claude/settings.json` with its own `statusLine` beats `~/.claude/settings.json`, so sessions in that project never call the tap. Find them with `grep -l '"statusLine"' */.claude/settings*.json`, then add the tap's `statusLine` to that project's `.claude/settings.local.json`, which is personal and outranks the project file.
   - Claude Code reads the statusLine setting when it starts, so restart running sessions after changing it.
 - **An agent shows "Idle" while it is thinking:** a session counts as working only while its log changed within the last 10 minutes (`STALE` in `server.py`).
+- **No update badge though a new version is out:** the check runs at start and then every 6 hours (`UPDATE_EVERY` in `server.py`). Restart the service to check now. The service needs `claude` / `codex` on its `PATH` or in `~/.local/bin` / `~/.npm-global/bin`.
 - **Raw status:** `curl http://localhost:8787/<PANEL_TOKEN>/api/status`
 
 ## Notes
